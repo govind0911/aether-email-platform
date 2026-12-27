@@ -31,14 +31,22 @@ export async function enqueueDueJobs(queue: Queue<EmailQueueJob>, now = new Date
     where: { status: "QUEUED", scheduledAt: { lte: now }, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }], campaign: { status: "RUNNING" } },
     orderBy: { scheduledAt: "asc" }, take: limit + inQueue, select: { id: true },
   });
-  let added = 0;
-  for (const j of due) {
-    if (added >= limit) break;
-    if (await queue.getJob(j.id)) continue;
-    await queue.add("send", { emailJobId: j.id }, { jobId: j.id, removeOnComplete: true, removeOnFail: true, attempts: 1 });
-    added += 1;
-  }
-  return added;
+  // Read the current queue window once instead of issuing one Redis round-trip per candidate.
+  // The DB remains the source of truth; deterministic BullMQ job IDs protect against races
+  // between this snapshot and the bulk insert.
+  const existing = inQueue > 0
+    ? await queue.getJobs(["waiting", "active", "delayed"], 0, inQueue - 1)
+    : [];
+  const existingIds = new Set(existing.map((job) => job.id));
+  const candidates = due.filter((job) => !existingIds.has(job.id)).slice(0, limit);
+
+  if (candidates.length === 0) return 0;
+  await queue.addBulk(candidates.map((job) => ({
+    name: "send",
+    data: { emailJobId: job.id },
+    opts: { jobId: job.id, removeOnComplete: true, removeOnFail: true, attempts: 1 },
+  })));
+  return candidates.length;
 }
 
 /** SCHEDULED campaigns whose start time has arrived become RUNNING. */
