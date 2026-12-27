@@ -69,10 +69,6 @@ The screenshots below show the main areas of the AETHER application. Add the cor
 
 ![AI email generation](docs/screenshots/ai-generation.png)
 
-### Email review and editor
-
-![Email review and editor](docs/screenshots/email-editor.png)
-
 ### Campaign management
 
 ![Campaign management](docs/screenshots/campaigns.png)
