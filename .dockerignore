@@ -1,0 +1,12 @@
+node_modules
+.next
+generated
+.env
+.env.*
+!.env.example
+tests
+*.md
+!README.md
+dump.rdb
+.git
+coverage

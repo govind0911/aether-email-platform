@@ -1,0 +1,59 @@
+# Self-hosted production-style stack. Copy .env.example to .env and fill it in first.
+# Start:   docker compose -f docker-compose.prod.yml up -d --build
+# With Ollama on the same machine:   docker compose -f docker-compose.prod.yml --profile ollama up -d --build
+#   then pull the model once:        docker compose -f docker-compose.prod.yml exec ollama ollama pull llama3.2:3b
+x-app: &app
+  build: .
+  env_file: .env
+  environment: &appenv
+    DATABASE_URL: postgresql://aether:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/aether
+    REDIS_URL: redis://redis:6379
+    OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: aether, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}", POSTGRES_DB: aether }
+    volumes: [aether_pg:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U aether"], interval: 5s, timeout: 3s, retries: 10 }
+    restart: unless-stopped
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [aether_redis:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10 }
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: ["npx", "prisma", "migrate", "deploy"]
+    restart: "no"
+  web:
+    <<: *app
+    command: ["npm", "start"]
+    ports: ["3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  worker:
+    <<: *app
+    command: ["bash", "scripts/start-workers.sh"]
+    stop_grace_period: 30s   # lets the email worker finish its current send before stopping
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes: [aether_ollama:/root/.ollama]
+    restart: unless-stopped
+
+volumes:
+  aether_pg:
+  aether_redis:
+  aether_ollama:

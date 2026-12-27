@@ -1,0 +1,415 @@
+// AETHER data model. PostgreSQL, UUID primary keys, every tenant table carries userId.
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Enums ─────────────
+
+enum ConnectionStatus {
+  ACTIVE
+  REVOKED
+  ERROR
+}
+
+enum SyncStatus {
+  IDLE
+  SYNCING
+  OK
+  ERROR
+}
+
+enum MappedField {
+  NAME
+  EMAIL
+  COMPANY
+  WEBSITE
+  CONTENT_TYPE
+  INDUSTRY
+  SOCIAL_URL
+  NOTES
+  CUSTOM
+  IGNORE
+}
+
+enum LeadStatus {
+  PENDING
+  REVIEWED
+  APPROVED
+  CONTACTED
+  REPLIED
+  UNSUBSCRIBED
+  SUPPRESSED
+  INVALID
+}
+
+enum CampaignStatus {
+  DRAFT
+  PREPARING
+  AWAITING_APPROVAL
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+// State of one recipient inside one campaign (generated content, approval, delivery).
+enum RecipientStatus {
+  SELECTED
+  GENERATED
+  GENERATION_FAILED
+  APPROVED
+  REJECTED
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  BOUNCED
+  REPLIED
+  UNSUBSCRIBED
+  EXCLUDED
+}
+
+enum EmailJobStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  BOUNCED
+  CANCELLED
+}
+
+enum EmailEventType {
+  GENERATED
+  GENERATION_FAILED
+  APPROVED
+  REJECTED
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  RETRY_SCHEDULED
+  SKIPPED_SUPPRESSED
+  BOUNCED
+  REPLIED
+  UNSUBSCRIBED
+  CANCELLED
+}
+
+enum SuppressionReason {
+  UNSUBSCRIBED
+  BOUNCED
+  COMPLAINT
+  MANUAL
+}
+
+// ───────────── Identity and Google ─────────────
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  googleSub String   @unique
+  email     String   @unique
+  name      String?
+  image     String?
+  timezone  String   @default("Asia/Kolkata")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  connections GoogleConnection[]
+  sources     SheetSource[]
+  leads       Lead[]
+  templates   Template[]
+  campaigns   Campaign[]
+  recipients  CampaignRecipient[]
+  emailJobs   EmailJob[]
+  emailEvents EmailEvent[]
+  suppression Suppression[]
+  auditLogs   AuditLog[]
+}
+
+// One authorised Google account. Refresh token is AES-256-GCM encrypted, never stored in plaintext.
+// Scopes are granted incrementally: sheets, gmail send and gmail read are requested separately.
+model GoogleConnection {
+  id                    String           @id @default(uuid()) @db.Uuid
+  userId                String           @db.Uuid
+  googleAccountId       String
+  email                 String
+  scopes                String[]
+  encryptedRefreshToken String
+  keyVersion            Int              @default(1)
+  status                ConnectionStatus @default(ACTIVE)
+  lastError             String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sources   SheetSource[]
+  campaigns Campaign[]
+
+  @@unique([userId, googleAccountId])
+  @@index([userId])
+}
+
+// ───────────── Google Sheets ─────────────
+
+model SheetSource {
+  id                  String     @id @default(uuid()) @db.Uuid
+  userId              String     @db.Uuid
+  connectionId        String     @db.Uuid
+  spreadsheetId       String
+  spreadsheetName     String
+  worksheetTitle      String
+  worksheetId         Int?
+  headerRow           Int        @default(1)
+  syncIntervalMinutes Int        @default(5)
+  isActive            Boolean    @default(true)
+  syncStatus          SyncStatus @default(IDLE)
+  lastSyncedAt        DateTime?
+  lastSyncError       String?
+  lastSyncStats       Json?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection GoogleConnection     @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  mappings   SheetColumnMapping[]
+  leads      Lead[]
+  campaigns  Campaign[]
+
+  @@unique([userId, spreadsheetId, worksheetTitle])
+  @@index([userId])
+  @@index([isActive, syncStatus])
+}
+
+model SheetColumnMapping {
+  id           String      @id @default(uuid()) @db.Uuid
+  sourceId     String      @db.Uuid
+  columnHeader String
+  columnIndex  Int
+  field        MappedField
+  customKey    String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  source SheetSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, columnHeader])
+}
+
+// ───────────── Contacts ─────────────
+
+// Leads are never hard-deleted by sync: rows removed from the sheet get removedFromSourceAt set,
+// which preserves contact history and campaign records.
+model Lead {
+  id                  String     @id @default(uuid()) @db.Uuid
+  userId              String     @db.Uuid
+  sourceId            String?    @db.Uuid
+  email               String
+  name                String?
+  company             String?
+  website             String?
+  contentType         String?
+  industry            String?
+  socialUrl           String?
+  notes               String?
+  category            String?
+  customFields        Json       @default("{}")
+  rowNumber           Int?
+  rowHash             String?
+  status              LeadStatus @default(PENDING)
+  excluded            Boolean    @default(false)
+  removedFromSourceAt DateTime?
+  lastSyncedAt        DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source     SheetSource?        @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  recipients CampaignRecipient[]
+  events     EmailEvent[]
+
+  @@unique([sourceId, email])
+  @@index([userId, status])
+  @@index([userId, category])
+  @@index([userId, email])
+}
+
+// ───────────── Templates ─────────────
+
+model Template {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @db.Uuid
+  name                 String
+  category             String
+  subject              String
+  body                 String
+  tone                 String   @default("professional")
+  aiInstructions       String?
+  personalizationRules String?
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipients CampaignRecipient[]
+
+  @@index([userId, category])
+}
+
+// ───────────── Campaigns ─────────────
+
+model Campaign {
+  id                 String         @id @default(uuid()) @db.Uuid
+  userId             String         @db.Uuid
+  name               String
+  status             CampaignStatus @default(DRAFT)
+  sourceId           String?        @db.Uuid
+  gmailConnectionId  String?        @db.Uuid
+  categories         String[]
+  categoryTemplates  Json           @default("{}")
+  aiConfig           Json           @default("{}")
+  timezone           String         @default("Asia/Kolkata")
+  sendDays           Int[]          @default([1, 2, 3, 4, 5])
+  windowStartMinute  Int            @default(540)
+  windowEndMinute    Int            @default(1020)
+  intervalSeconds    Int            @default(120)
+  maxPerDay          Int            @default(50)
+  maxAttempts        Int            @default(3)
+  startAt            DateTime?
+  launchedAt         DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source          SheetSource?        @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  gmailConnection GoogleConnection?   @relation(fields: [gmailConnectionId], references: [id], onDelete: SetNull)
+  recipients      CampaignRecipient[]
+  emailJobs       EmailJob[]
+  events          EmailEvent[]
+
+  @@index([userId, status])
+}
+
+// Generated email content lives here, so retries never regenerate it.
+model CampaignRecipient {
+  id                     String          @id @default(uuid()) @db.Uuid
+  userId                 String          @db.Uuid
+  campaignId             String          @db.Uuid
+  leadId                 String          @db.Uuid
+  templateId             String?         @db.Uuid
+  category               String?
+  status                 RecipientStatus @default(SELECTED)
+  generatedSubject       String?
+  generatedBody          String?
+  personalizationSummary String?
+  warnings               Json            @default("[]")
+  editedByUser           Boolean         @default(false)
+  approvedAt             DateTime?
+  generatedAt            DateTime?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaign Campaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  lead     Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  template Template?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  jobs     EmailJob[]
+  events   EmailEvent[]
+
+  @@unique([campaignId, leadId])
+  @@index([userId, status])
+  @@index([campaignId, status])
+}
+
+// One send attempt record per (recipient, step). Step 0 is the first email, 1+ are follow-ups.
+// The unique constraints on (recipientId, step) and idempotencyKey are the database-level duplicate-send guard.
+model EmailJob {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @db.Uuid
+  campaignId     String         @db.Uuid
+  recipientId    String         @db.Uuid
+  step           Int            @default(0)
+  idempotencyKey String         @unique
+  status         EmailJobStatus @default(QUEUED)
+  toEmail        String
+  subject        String
+  body           String
+  scheduledAt    DateTime
+  attempts       Int            @default(0)
+  nextAttemptAt  DateTime?
+  lastError      String?
+  gmailMessageId String?
+  gmailThreadId  String?
+  rfcMessageId   String?
+  sentAt         DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaign  Campaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  recipient CampaignRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  events    EmailEvent[]
+
+  @@unique([recipientId, step])
+  @@index([status, scheduledAt])
+  @@index([campaignId, status])
+  @@index([gmailThreadId])
+}
+
+model EmailEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  userId      String         @db.Uuid
+  type        EmailEventType
+  campaignId  String?        @db.Uuid
+  recipientId String?        @db.Uuid
+  emailJobId  String?        @db.Uuid
+  leadId      String?        @db.Uuid
+  metadata    Json           @default("{}")
+  occurredAt  DateTime       @default(now())
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaign  Campaign?          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  recipient CampaignRecipient? @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  emailJob  EmailJob?          @relation(fields: [emailJobId], references: [id], onDelete: Cascade)
+  lead      Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  @@index([userId, type, occurredAt])
+  @@index([campaignId, type])
+  @@index([recipientId])
+}
+
+// Suppression records are append-only: application code has no delete path.
+model Suppression {
+  id        String            @id @default(uuid()) @db.Uuid
+  userId    String            @db.Uuid
+  email     String
+  reason    SuppressionReason
+  source    String?
+  createdAt DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, email])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  action     String
+  entityType String?
+  entityId   String?
+  metadata   Json     @default("{}")
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action])
+}
