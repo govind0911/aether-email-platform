@@ -116,7 +116,7 @@ export default async function OverviewPage() {
           <div><p className="text-[11px] text-muted">Failed / bounced</p><p className="mt-0.5 text-xl font-bold tabular-nums">{totalFailed14}</p></div>
           <div><p className="text-[11px] text-muted">Replies</p><p className="mt-0.5 text-xl font-bold tabular-nums">{totalReplies14}</p></div>
         </div>
-        <div className="mt-4 grid h-40 grid-cols-14 items-end gap-1 sm:h-52 sm:gap-2" role="img" aria-label="Bar chart showing sent, failed or bounced, and replied email events for each of the last 14 days">
+        <div className="mt-4 grid h-40 grid-cols-[repeat(14,minmax(0,1fr))] items-end gap-1 sm:h-52 sm:gap-2" role="img" aria-label="Bar chart showing sent, failed or bounced, and replied email events for each of the last 14 days">
           {days.map((d) => <div key={d.key} className="flex h-full min-w-0 flex-col justify-end gap-1" title={`${d.label}: ${d.sent} sent, ${d.failed} failed or bounced, ${d.replied} replies`}>
             <div className="flex h-full items-end justify-center gap-px">
               <div className="w-full max-w-3 rounded-t-sm bg-accent" style={{ height: `${Math.max(0, d.sent / maxActivity * 100)}%` }} />
