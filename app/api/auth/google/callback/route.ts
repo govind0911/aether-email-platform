@@ -39,8 +39,9 @@ export async function GET(req: Request) {
 
   try {
     const profile = await completeLogin(code, flow.verifier);
-   const allow = allowedEmails();
-console.log("[auth-debug] allow-list status:", allow === null ? "ALLOW_ALL" : `RESTRICTED (${allow.length} entries)`);
+    const allow = allowedEmails();
+    console.log("[auth-debug] allow-list status:", allow === null ? "ALLOW_ALL" : `RESTRICTED (${allow.length} entries)`);
+    if (allow && !allow.includes(profile.email)) {
       await writeAudit({ action: "auth.login_denied", metadata: { email: profile.email }, ip });
       return back("not_allowed");
     }
