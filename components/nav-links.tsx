@@ -10,7 +10,7 @@ const ICONS = { overview: LayoutDashboard, contacts: Users, sheets: Table2, temp
 export function NavLinks({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   return (
-    <nav className="flex gap-1.5 overflow-x-auto pb-1 md:flex-col md:gap-0.5 md:overflow-visible md:pb-0" aria-label="Main">
+    <nav className="grid grid-cols-4 gap-1.5 pb-1 sm:flex sm:flex-wrap md:flex-col md:flex-nowrap md:gap-0.5 md:overflow-visible md:pb-0" aria-label="Main">
       {items.map((item) => {
         const Icon = ICONS[item.icon];
         const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -19,7 +19,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`group relative flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-[13px] transition-colors ${
+            className={`group relative flex min-h-14 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-2 text-[10px] transition-colors sm:min-h-10 sm:flex-row sm:gap-2.5 sm:px-3 sm:text-[13px] md:justify-start ${
               active ? "bg-accent-soft font-semibold text-accent" : "font-medium text-muted hover:bg-slate-100 hover:text-ink"
             }`}
           >
