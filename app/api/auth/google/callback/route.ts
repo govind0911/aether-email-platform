@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS, cookieOptions, createSessionToken } from "@/lib/auth/session";
 import { writeAudit } from "@/lib/database/audit";
 import { upsertGoogleUser } from "@/lib/database/users";
-import { allowedEmails, getEnv } from "@/lib/env";
+import { getEnv } from "@/lib/env";
 import { connectErrorQuery, connectPage, handleConnectCallback } from "@/lib/google/connect";
 import { OAUTH_STATE_COOKIE, completeLogin, openFlowState } from "@/lib/google/oauth";
 import { clientIp, rateLimit } from "@/lib/security/rate-limit";
@@ -39,12 +39,6 @@ export async function GET(req: Request) {
 
   try {
     const profile = await completeLogin(code, flow.verifier);
-    const allow = allowedEmails();
-    console.log("[auth-debug] allow-list status:", allow === null ? "ALLOW_ALL" : `RESTRICTED (${allow.length} entries)`);
-    if (allow && !allow.includes(profile.email)) {
-      await writeAudit({ action: "auth.login_denied", metadata: { email: profile.email }, ip });
-      return back("not_allowed");
-    }
     const user = await upsertGoogleUser(profile);
     await writeAudit({ userId: user.id, action: "auth.login", entityType: "User", entityId: user.id, ip });
     const res = NextResponse.redirect(new URL("/", getEnv().APP_URL));
