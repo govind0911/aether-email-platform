@@ -16,7 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <button type="submit" className="btn btn-sm" aria-label="Sign out"><LogOut size={14} strokeWidth={1.9} aria-hidden />Sign out</button>
           </form>
         </div>
-        <div className="px-3 pb-3 md:flex-1 md:overflow-y-auto md:px-3">
+        <div className="px-3 pb-2 sm:px-4 md:flex-1 md:overflow-y-auto md:px-3 md:pb-3">
           <NavLinks items={NAV_ITEMS} />
         </div>
         <div className="hidden border-t border-line p-3 md:block">
@@ -35,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </form>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">{children}</main>
+      <main className="min-w-0 flex-1 px-3 py-5 sm:px-5 sm:py-6 md:px-10 md:py-8">{children}</main>
     </div>
   );
 }
