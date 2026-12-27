@@ -104,3 +104,62 @@
   /* Stat tiles */
   .stat-icon { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 0.6rem; background: var(--color-accent-soft); color: var(--color-accent); }
 }
+
+
+/* Small-screen usability */
+@media (max-width: 639px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .field,
+  input.field,
+  select.field,
+  textarea.field,
+  .field-area {
+    min-height: 2.75rem;
+    font-size: 16px;
+  }
+
+  textarea.field,
+  .field-area {
+    min-height: 6rem;
+  }
+
+  .btn {
+    min-height: 2.5rem;
+  }
+
+  .btn-sm {
+    min-height: 2.25rem;
+  }
+
+  .table-wrap {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .table-wrap table {
+    white-space: nowrap;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
