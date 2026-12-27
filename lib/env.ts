@@ -89,10 +89,12 @@ export function googleRedirectUri(): string {
 export function allowedEmails(source: Record<string, string | undefined> = process.env): string[] | null {
   const list = (source.ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
   return list.length ? list : null;
+}
+
 export function allowedEmailsStatus(): string {
   const emails = allowedEmails();
   return emails === null ? "ALLOW_ALL" : `RESTRICTED (${emails.length} entries)`;
-}}
+}
 
 /**
  * Every real email carries an unsubscribe link built from APP_URL. If that address is not public https, recipients could not use it.
